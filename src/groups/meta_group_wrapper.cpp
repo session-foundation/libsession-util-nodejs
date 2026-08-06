@@ -144,6 +144,7 @@ void MetaGroupWrapper::Init(Napi::Env env, Napi::Object exports) {
                             "keyGetEncryptionKeyHex", &MetaGroupWrapper::keyGetEncryptionKeyHex),
                     InstanceMethod("activeHashes", &MetaGroupWrapper::activeHashes),
                     InstanceMethod("activeHashesByConfig", &MetaGroupWrapper::activeHashesByConfig),
+                    InstanceMethod("activeKeyMessages", &MetaGroupWrapper::activeKeyMessages),
                     InstanceMethod("loadKeyMessage", &MetaGroupWrapper::loadKeyMessage),
                     InstanceMethod("keyGetCurrentGen", &MetaGroupWrapper::keyGetCurrentGen),
                     InstanceMethod("encryptMessages", &MetaGroupWrapper::encryptMessages),
@@ -850,6 +851,38 @@ Napi::Value MetaGroupWrapper::activeHashesByConfig(const Napi::CallbackInfo& inf
                 toJs(env, std::vector<std::string>{infoHashes.begin(), infoHashes.end()});
         obj["groupMember"s] =
                 toJs(env, std::vector<std::string>{memberHashes.begin(), memberHashes.end()});
+
+        return obj;
+    });
+}
+
+/**
+ * The raw bytes of the currently active keys messages, keyed by message hash.
+ *
+ * The counterpart to activeHashesByConfig's `groupKeys`: that says WHICH keys messages are active,
+ * this gives you their contents, so one that has expired from the swarm can be re-stored verbatim.
+ *
+ * Why verbatim matters, and why this is not the same shape as the other configs: a keys message is
+ * signed by an admin and its padding derives from the group secret key, so a member cannot
+ * regenerate one. Bytes already held can be pushed back unchanged and land on the same hash, which
+ * is what lets a member repair a group's keys rather than only an admin.
+ *
+ * Copies into JS buffers rather than handing out the library's spans. active_key_messages() returns
+ * views into storage owned by the Keys object, invalidated by anything that mutates it, so a
+ * borrowed pointer must not outlive this call.
+ *
+ * A message loaded before this device retained bytes has a hash but no entry, so the result can be
+ * SMALLER than activeHashesByConfig().groupKeys. A missing entry means "cannot recover this one",
+ * not an error.
+ */
+Napi::Value MetaGroupWrapper::activeKeyMessages(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        auto env = info.Env();
+        auto obj = Napi::Object::New(env);
+
+        for (const auto& [hash, data] : meta_group->keys->active_key_messages()) {
+            obj[hash] = toJs(env, std::vector<unsigned char>{data.begin(), data.end()});
+        }
 
         return obj;
     });

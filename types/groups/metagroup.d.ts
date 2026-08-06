@@ -70,6 +70,20 @@ declare module 'libsession_util_nodejs' {
         groupMember: Array<string>;
         groupKeys: Array<string>;
       };
+      /**
+       * The raw bytes of the currently active keys messages, keyed by message hash.
+       *
+       * The counterpart to `activeHashesByConfig().groupKeys`: that names which keys messages are
+       * active, this gives their contents, so one that expired from the swarm can be re-stored
+       * VERBATIM. That is what lets a member repair a group's keys — a keys message is admin-signed
+       * and padded from the group secret key, so it cannot be regenerated, but bytes already held
+       * push back unchanged and land on the same hash.
+       *
+       * ⚠️ May contain FEWER entries than `activeHashesByConfig().groupKeys`, including none: a
+       * message loaded before this device retained bytes has a hash but no entry. Treat a missing
+       * entry as "cannot recover this one", never as an error.
+       */
+      activeKeyMessages: () => Record<string, Uint8Array>;
       needsDump: () => boolean;
       metaDump: () => Uint8Array;
       metaMakeDump: () => Uint8Array;
@@ -123,6 +137,7 @@ declare module 'libsession_util_nodejs' {
     public metaMerge: MetaGroupWrapper['metaMerge'];
     public activeHashes: MetaGroupWrapper['activeHashes'];
     public activeHashesByConfig: MetaGroupWrapper['activeHashesByConfig'];
+    public activeKeyMessages: MetaGroupWrapper['activeKeyMessages'];
 
     // info
     public infoGet: MetaGroupWrapper['infoGet'];
@@ -210,6 +225,7 @@ declare module 'libsession_util_nodejs' {
     | MakeActionCall<MetaGroupWrapper, 'keyGetCurrentGen'>
     | MakeActionCall<MetaGroupWrapper, 'activeHashes'>
     | MakeActionCall<MetaGroupWrapper, 'activeHashesByConfig'>
+    | MakeActionCall<MetaGroupWrapper, 'activeKeyMessages'>
     | MakeActionCall<MetaGroupWrapper, 'encryptMessages'>
     | MakeActionCall<MetaGroupWrapper, 'decryptMessage'>
     | MakeActionCall<MetaGroupWrapper, 'makeSwarmSubAccount'>
