@@ -219,9 +219,13 @@ Napi::Value MetaGroupWrapper::push(const Napi::CallbackInfo& info) {
  *   Note the drain is skipped for a read-only config (a group member), so an empty list there is
  *   the expected result rather than a sign anything went wrong — and a member holds no Delete
  *   permission to act on them with anyway.
- * - GroupKeys is deliberately absent. There is no way to re-emit a stored keys message:
- *   groups::Keys has no push(), and pending_config() is only non-null while a rekey is in
- *   progress. An expired keys message can only be replaced by an admin rekeying.
+ * - GroupKeys is deliberately absent, because it cannot be RE-SERIALISED: groups::Keys has no
+ *   push(), and pending_config() is only non-null while a rekey is in progress.
+ *
+ *   ⚠️ That is a limit on THIS METHOD, not on keys recovery. An expired keys message can be put
+ *   back by replaying the bytes we retained for it, verbatim — see activeKeyMessages(). It is
+ *   absent here precisely so the two cannot be confused: this method re-serialises current state,
+ *   which for keys would be either impossible or a new generation, and neither is a repair.
  */
 Napi::Value MetaGroupWrapper::pushForRecovery(const Napi::CallbackInfo& info) {
     return wrapResult(info, [&] {

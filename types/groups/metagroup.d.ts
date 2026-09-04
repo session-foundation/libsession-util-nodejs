@@ -51,8 +51,11 @@ declare module 'libsession_util_nodejs' {
        * obsolete hashes and is still handed over only once, so the caller must issue the delete
        * for them (expect an empty list on a read-only config — a group member — which is normal).
        *
-       * groupKeys is absent because a stored keys message cannot be re-emitted at all; only an
-       * admin rekey can replace one.
+       * groupKeys is absent because it cannot be RE-SERIALISED: groups::Keys has no push(), and
+       * pending_config() is non-null only mid-rekey. That is a limit on this method, NOT on keys
+       * recovery — a keys message that expired from the swarm CAN be put back, by replaying the
+       * retained bytes verbatim via activeKeyMessages(). Absent here so the two mechanisms cannot
+       * be confused; a caller wanting keys wants that accessor, not this one.
        */
       pushForRecovery: () => {
         groupInfo: PushConfigResult;
