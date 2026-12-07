@@ -92,7 +92,8 @@ target_include_directories(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME} PRIVATE  "include/" )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES PREFIX "" SUFFIX ".node")
-target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_JS_LIB} ${LIBSESSION_STATIC_BUNDLE_LIBS})
+target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_JS_LIB} libsession::util libsession::config libsession::crypto
+    sessiondep::libsodium)
 
 # Export nothing but Node-API's entry points.  One process can load this addon more than once
 # (Session Desktop loads it on the renderer's main thread and again in its libsession worker), and
