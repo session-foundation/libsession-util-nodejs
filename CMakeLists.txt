@@ -55,6 +55,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(ENABLE_NETWORKING OFF)
+# The addon links libsession's targets directly, so the combined libsession-util.a is unused, and
+# its test executable does not inherit fmt's /utf-8 flag and fails to compile under MSVC.
+set(STATIC_BUNDLE OFF)
 
 # when building from a release of libsession on desktop, it complains that ios-cmake is not up to date
 # as it is not part of the archive. We actually don't care about it on session-desktop
