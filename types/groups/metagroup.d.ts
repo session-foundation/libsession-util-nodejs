@@ -87,6 +87,21 @@ declare module 'libsession_util_nodejs' {
        * entry as "cannot recover this one", never as an error.
        */
       activeKeyMessages: () => Record<string, Uint8Array>;
+      /**
+       * Records the hash the storage server returned when a message from `activeKeyMessages()`
+       * was stored again. The server normally returns the hash the message already had, and then
+       * nothing changes. When it returns a different one, the library moves the message to the
+       * returned hash. The old hash is then no longer active, so it stops being reported missing.
+       *
+       * Returns true when anything changed, which also means the group needs a dump.
+       */
+      keysReplaceMessageHash: (storedHash: string, returnedHash: string) => boolean;
+      /**
+       * Returns the active keys hashes whose message bytes the library has dropped under its
+       * retention rules. Their expiry should still be extended, but their messages should not be
+       * fetched to get the bytes back, because the library would drop them again.
+       */
+      keysUnretainedHashes: () => Array<string>;
       needsDump: () => boolean;
       metaDump: () => Uint8Array;
       metaMakeDump: () => Uint8Array;
@@ -141,6 +156,8 @@ declare module 'libsession_util_nodejs' {
     public activeHashes: MetaGroupWrapper['activeHashes'];
     public activeHashesByConfig: MetaGroupWrapper['activeHashesByConfig'];
     public activeKeyMessages: MetaGroupWrapper['activeKeyMessages'];
+    public keysReplaceMessageHash: MetaGroupWrapper['keysReplaceMessageHash'];
+    public keysUnretainedHashes: MetaGroupWrapper['keysUnretainedHashes'];
 
     // info
     public infoGet: MetaGroupWrapper['infoGet'];
@@ -229,6 +246,8 @@ declare module 'libsession_util_nodejs' {
     | MakeActionCall<MetaGroupWrapper, 'activeHashes'>
     | MakeActionCall<MetaGroupWrapper, 'activeHashesByConfig'>
     | MakeActionCall<MetaGroupWrapper, 'activeKeyMessages'>
+    | MakeActionCall<MetaGroupWrapper, 'keysReplaceMessageHash'>
+    | MakeActionCall<MetaGroupWrapper, 'keysUnretainedHashes'>
     | MakeActionCall<MetaGroupWrapper, 'encryptMessages'>
     | MakeActionCall<MetaGroupWrapper, 'decryptMessage'>
     | MakeActionCall<MetaGroupWrapper, 'makeSwarmSubAccount'>

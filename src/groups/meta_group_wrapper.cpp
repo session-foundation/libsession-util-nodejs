@@ -145,6 +145,10 @@ void MetaGroupWrapper::Init(Napi::Env env, Napi::Object exports) {
                     InstanceMethod("activeHashes", &MetaGroupWrapper::activeHashes),
                     InstanceMethod("activeHashesByConfig", &MetaGroupWrapper::activeHashesByConfig),
                     InstanceMethod("activeKeyMessages", &MetaGroupWrapper::activeKeyMessages),
+                    InstanceMethod(
+                            "keysReplaceMessageHash", &MetaGroupWrapper::keysReplaceMessageHash),
+                    InstanceMethod(
+                            "keysUnretainedHashes", &MetaGroupWrapper::keysUnretainedHashes),
                     InstanceMethod("loadKeyMessage", &MetaGroupWrapper::loadKeyMessage),
                     InstanceMethod("keyGetCurrentGen", &MetaGroupWrapper::keyGetCurrentGen),
                     InstanceMethod("encryptMessages", &MetaGroupWrapper::encryptMessages),
@@ -889,6 +893,45 @@ Napi::Value MetaGroupWrapper::activeKeyMessages(const Napi::CallbackInfo& info) 
         }
 
         return obj;
+    });
+}
+
+/**
+ * Records the hash the storage server returned when a keys message from activeKeyMessages() was
+ * stored again.
+ *
+ * The server normally returns the hash the message already had, and then nothing changes. When it
+ * returns a different one, the library moves the message to the returned hash. The old hash is
+ * then no longer active, so it stops being reported missing from the swarm. Call this once for each
+ * store that returned a hash.
+ *
+ * Returns true when the library changed anything, which also means the group needs a dump.
+ */
+Napi::Value MetaGroupWrapper::keysReplaceMessageHash(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        assertInfoLength(info, 2);
+        assertIsString(info[0]);
+        assertIsString(info[1]);
+
+        auto stored_hash = toCppString(info[0], "keysReplaceMessageHash stored_hash");
+        auto returned_hash = toCppString(info[1], "keysReplaceMessageHash returned_hash");
+
+        return meta_group->keys->replace_message_hash(stored_hash, returned_hash);
+    });
+}
+
+/**
+ * Returns the active keys hashes whose message bytes the library has dropped under its retention
+ * rules.
+ *
+ * These hashes are still active, so their expiry should still be extended, but fetching their
+ * messages to get the bytes back would be wasted, because the library would drop the bytes again.
+ */
+Napi::Value MetaGroupWrapper::keysUnretainedHashes(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        assertInfoLength(info, 0);
+        auto hashes = meta_group->keys->unretained_hashes();
+        return std::vector<std::string>{hashes.begin(), hashes.end()};
     });
 }
 
