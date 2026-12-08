@@ -2,6 +2,7 @@
 
 #include <napi.h>
 #include <oxenc/bt_producer.h>
+#include <oxenc/bt_serialize.h>
 
 #include <memory>
 #include <session/types.hpp>
@@ -10,6 +11,8 @@
 #include <vector>
 
 namespace session::nodeapi {
+
+namespace log = oxen::log;
 
 Napi::Object member_to_js(const Napi::Env& env, const member& info, const member::Status& status) {
     auto obj = Napi::Object::New(env);
@@ -347,14 +350,42 @@ Napi::Value MetaGroupWrapper::metaMerge(const Napi::CallbackInfo& info) {
                 auto timestamp_ms = toCppInteger(
                         itemObject.Get("timestampMs"), "meta.merge keys timestampMs", false);
 
-                this->meta_group->keys->load_key_message(
-                        hash,
-                        data,
-                        timestamp_ms,
-                        *(this->meta_group->info),
-                        *(this->meta_group->members));
-                count_merged++;  // load_key_message doesn't necessarily merge something as not
-                                 // all keys are for us.
+                // A keys message that libsession-util rejects is skipped, and the messages after
+                // it are still loaded.  Anyone who can store to the group's keys namespace, which
+                // includes every member, can store a message that libsession-util rejects, so a
+                // single such message must not stop the group's other configs from merging.  The
+                // message is rejected before it changes any state, and it never becomes an active
+                // hash.
+                //
+                // Every keys message is counted, including one that was skipped, because
+                // load_key_message does not report whether a message held a key for us.
+                count_merged++;
+
+                // Bytes that do not start a bencoded dict are reported by oxenc with a plain
+                // std::runtime_error, which cannot be told apart by its type from a failure of the
+                // merge itself.  They are therefore checked here, with the same test oxenc applies.
+                if (data.size() < 2 || data[0] != 'd') {
+                    log::warning(
+                            cat, "metaMerge: skipped keys message {}: not a bencoded dict", hash);
+                    continue;
+                }
+
+                // Only the exceptions that report a bad message are caught.  config_error covers a
+                // bad signature and any parse or value error, and bt_deserialize_invalid covers an
+                // encoding that breaks off or holds the wrong type.  Any other exception is a
+                // failure of the merge itself and still propagates to the caller.
+                try {
+                    this->meta_group->keys->load_key_message(
+                            hash,
+                            data,
+                            timestamp_ms,
+                            *(this->meta_group->info),
+                            *(this->meta_group->members));
+                } catch (const session::config::config_error& e) {
+                    log::warning(cat, "metaMerge: skipped keys message {}: {}", hash, e.what());
+                } catch (const oxenc::bt_deserialize_invalid& e) {
+                    log::warning(cat, "metaMerge: skipped keys message {}: {}", hash, e.what());
+                }
             }
         }
 
