@@ -31,6 +31,12 @@ jobs:
         with:
           submodules: "recursive"
 
+      # ccache-action unpacks ccache with unzip, which Git for Windows no longer ships
+      # (hendrikmuhs/ccache-action#487).  Drop this once the action stops needing it.
+      - name: Install unzip (Windows Only)
+        if: runner.os == 'Windows'
+        run: choco install unzip --yes --no-progress
+
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
         with:
