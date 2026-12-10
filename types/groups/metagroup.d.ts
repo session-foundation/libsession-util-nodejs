@@ -120,6 +120,9 @@ declare module 'libsession_util_nodejs' {
        * Note the keys count is optimistic — a keys message is counted even when it turns out not
        * to be encrypted to us, which is not a failure. So this detects a lossy groupInfo or
        * groupMember merge, which is what matters.
+       *
+       * The merge never rekeys, even when it makes keysNeedsRekey() true. The caller rekeys once
+       * the members config it would encrypt to is complete.
        */
       metaMerge: ({
         groupInfo,
@@ -186,6 +189,7 @@ declare module 'libsession_util_nodejs' {
 
     // keys
     public keysNeedsRekey: MetaGroupWrapper['keysNeedsRekey'];
+    public keysRekeyPending: MetaGroupWrapper['keysRekeyPending'];
     public keyRekey: MetaGroupWrapper['keyRekey'];
     public loadKeyMessage: MetaGroupWrapper['loadKeyMessage'];
     public keysAdmin: MetaGroupWrapper['keysAdmin'];
@@ -237,6 +241,7 @@ declare module 'libsession_util_nodejs' {
 
     // keys actions
     | MakeActionCall<MetaGroupWrapper, 'keysNeedsRekey'>
+    | MakeActionCall<MetaGroupWrapper, 'keysRekeyPending'>
     | MakeActionCall<MetaGroupWrapper, 'keyRekey'>
     | MakeActionCall<MetaGroupWrapper, 'keyGetAll'>
     | MakeActionCall<MetaGroupWrapper, 'keyGetEncryptionKeyHex'>

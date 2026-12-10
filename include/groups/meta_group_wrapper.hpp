@@ -79,6 +79,7 @@ class MetaGroupWrapper : public Napi::ObjectWrap<MetaGroupWrapper> {
 
     /** Keys Actions */
     Napi::Value keysNeedsRekey(const Napi::CallbackInfo& info);
+    Napi::Value keysRekeyPending(const Napi::CallbackInfo& info);
     Napi::Value keyRekey(const Napi::CallbackInfo& info);
     Napi::Value keyGetAll(const Napi::CallbackInfo& info);
     Napi::Value keyGetEncryptionKeyHex(const Napi::CallbackInfo& info);

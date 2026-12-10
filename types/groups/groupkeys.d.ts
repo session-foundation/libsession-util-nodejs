@@ -4,6 +4,11 @@ declare module 'libsession_util_nodejs' {
   export type GroupKeysWrapper = {
     // GroupKeys related methods
     keysNeedsRekey: () => boolean;
+    /**
+     * Returns true while a rekey made on this device has not been loaded back from the swarm. A
+     * supplemental carries only the keys already loaded, never the key of a pending rekey.
+     */
+    keysRekeyPending: () => boolean;
     keyRekey: () => Uint8Array;
     keyGetAll: () => Array<Uint8Array>;
     keyGetEncryptionKeyHex: () => string;

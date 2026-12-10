@@ -141,6 +141,7 @@ void MetaGroupWrapper::Init(Napi::Env env, Napi::Object exports) {
 
                     // keys exposed functions
                     InstanceMethod("keysNeedsRekey", &MetaGroupWrapper::keysNeedsRekey),
+                    InstanceMethod("keysRekeyPending", &MetaGroupWrapper::keysRekeyPending),
                     InstanceMethod("keyRekey", &MetaGroupWrapper::keyRekey),
                     InstanceMethod("keyGetAll", &MetaGroupWrapper::keyGetAll),
                     InstanceMethod(
@@ -433,9 +434,9 @@ Napi::Value MetaGroupWrapper::metaMerge(const Napi::CallbackInfo& info) {
                 count_merged += member_merged.size();
             }
         }
-        if (this->meta_group->keys->needs_rekey()) {
-            this->meta_group->keys->rekey(*(this->meta_group->info), *(this->meta_group->members));
-        }
+        // The merge does not rekey when keysNeedsRekey() turns true.  The rekey is encrypted to the
+        // members config as it stands when it is made, so the caller decides when that config is
+        // complete enough to rekey from.
         return count_merged;
     });
 }
@@ -805,6 +806,19 @@ Napi::Value MetaGroupWrapper::memberEraseAndRekey(const Napi::CallbackInfo& info
 /* #region KEYS ACTIONS */
 Napi::Value MetaGroupWrapper::keysNeedsRekey(const Napi::CallbackInfo& info) {
     return wrapResult(info, [&] { return meta_group->keys->needs_rekey(); });
+}
+
+/**
+ * Returns true while a rekey made on this device has not been loaded back from the swarm.
+ *
+ * A supplemental carries only the keys the library holds, never the key of a pending rekey, so a
+ * member given a supplemental in that time does not get the newest key from it.
+ */
+Napi::Value MetaGroupWrapper::keysRekeyPending(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        assertInfoLength(info, 0);
+        return meta_group->keys->pending_config().has_value();
+    });
 }
 
 Napi::Value MetaGroupWrapper::keyRekey(const Napi::CallbackInfo& info) {
