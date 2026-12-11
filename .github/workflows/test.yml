@@ -15,11 +15,12 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
 
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15-intel, macos-14, ubuntu-24.04]
+        os: [windows-2022, macos-15-intel, macos-15, ubuntu-24.04]
     env:
       SIGNAL_ENV: production
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -36,6 +37,22 @@ jobs:
       - name: Install unzip (Windows Only)
         if: runner.os == 'Windows'
         run: choco install unzip --yes --no-progress
+
+      # Homebrew no longer ships bottles for Intel macOS, so ccache-action's `brew install ccache`
+      # compiles ccache and its toolchain (llvm, rust, python) from source there.  The action skips
+      # its install when ccache is already on the PATH.
+      - name: Install ccache (macOS Only)
+        if: runner.os == 'macOS'
+        env:
+          CCACHE_VERSION: 4.14.4
+          CCACHE_SHA256: de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/ccache-${CCACHE_VERSION}-darwin.tar.gz"
+          echo "${CCACHE_SHA256}  ccache-${CCACHE_VERSION}-darwin.tar.gz" | shasum -a 256 -c -
+          tar xzf "ccache-${CCACHE_VERSION}-darwin.tar.gz"
+          echo "$RUNNER_TEMP/ccache-${CCACHE_VERSION}-darwin" >> "$GITHUB_PATH"
+        shell: bash
 
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
