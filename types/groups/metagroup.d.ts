@@ -80,7 +80,8 @@ declare module 'libsession_util_nodejs' {
        * active, this gives their contents, so one that expired from the swarm can be re-stored
        * VERBATIM. That is what lets a member repair a group's keys — a keys message is admin-signed
        * and padded from the group secret key, so it cannot be regenerated, but bytes already held
-       * push back unchanged and land on the same hash.
+       * can be pushed back unchanged. The server normally returns the hash the message already
+       * had; when it returns a different one, `keysReplaceMessageHash()` records it.
        *
        * ⚠️ May contain FEWER entries than `activeHashesByConfig().groupKeys`, including none: a
        * message loaded before this device retained bytes has a hash but no entry. Treat a missing

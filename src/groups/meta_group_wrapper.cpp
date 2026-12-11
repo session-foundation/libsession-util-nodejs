@@ -151,8 +151,7 @@ void MetaGroupWrapper::Init(Napi::Env env, Napi::Object exports) {
                     InstanceMethod("activeKeyMessages", &MetaGroupWrapper::activeKeyMessages),
                     InstanceMethod(
                             "keysReplaceMessageHash", &MetaGroupWrapper::keysReplaceMessageHash),
-                    InstanceMethod(
-                            "keysUnretainedHashes", &MetaGroupWrapper::keysUnretainedHashes),
+                    InstanceMethod("keysUnretainedHashes", &MetaGroupWrapper::keysUnretainedHashes),
                     InstanceMethod("loadKeyMessage", &MetaGroupWrapper::loadKeyMessage),
                     InstanceMethod("keyGetCurrentGen", &MetaGroupWrapper::keyGetCurrentGen),
                     InstanceMethod("encryptMessages", &MetaGroupWrapper::encryptMessages),
@@ -363,10 +362,12 @@ Napi::Value MetaGroupWrapper::metaMerge(const Napi::CallbackInfo& info) {
                 count_merged++;
 
                 // Only the exceptions that report a bad message are caught.  config_error covers
-                // bytes that are not a bencoded dict, a bad signature, and any other parse or value
-                // error, and bt_deserialize_invalid covers an encoding that breaks off or holds the
-                // wrong type.  Any other exception is a failure of the merge itself and still
-                // propagates to the caller.
+                // bytes that are not a bencoded dict, an encoding that breaks off or holds the
+                // wrong type, a bad signature, and any other parse or value error.
+                // load_key_message reports a bad encoding as a config_parse_error, and
+                // bt_deserialize_invalid is caught as well so that a bad encoding is still skipped
+                // if the library ever lets it through.  Any other exception is a failure of the
+                // merge itself and still propagates to the caller.
                 try {
                     this->meta_group->keys->load_key_message(
                             hash,
@@ -909,8 +910,9 @@ Napi::Value MetaGroupWrapper::activeHashesByConfig(const Napi::CallbackInfo& inf
  *
  * Why verbatim matters, and why this is not the same shape as the other configs: a keys message is
  * signed by an admin and its padding derives from the group secret key, so a member cannot
- * regenerate one. Bytes already held can be pushed back unchanged and land on the same hash, which
- * is what lets a member repair a group's keys rather than only an admin.
+ * regenerate one. Bytes already held can be pushed back unchanged, which is what lets a member
+ * repair a group's keys rather than only an admin. The server normally returns the hash the message
+ * already had; when it returns a different one, keysReplaceMessageHash() records it.
  *
  * Copies into JS buffers rather than handing out the library's spans. active_key_messages() returns
  * views into storage owned by the Keys object, invalidated by anything that mutates it, so a
