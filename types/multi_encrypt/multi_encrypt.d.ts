@@ -37,7 +37,7 @@ declare module 'libsession_util_nodejs' {
     groupEncKeys: Array<Uint8Array>;
   };
 
-  type WithContentOrEnvelope = { contentOrEnvelope: Uint8Array };
+  type WithPaddedContent = { paddedContent: Uint8Array };
   type WithEnvelopePayload = { envelopePayload: Uint8Array };
   type WithContentPlaintext = {
     contentPlaintextUnpadded: Uint8Array;
@@ -68,14 +68,6 @@ declare module 'libsession_util_nodejs' {
      * HexString, 33 bytes, 66 chars
      */
     source: string | null;
-  };
-
-  type WithEnvelope = {
-    /**
-     * The envelope payload, if present. For communities, the envelope is not currently included, but will eventually be.
-     * We want to support both cases, hence why we use this type for decryptForCommunity, instead of WithNonNullableEnvelope
-     */
-    envelope: Envelope | null;
   };
 
   type WithNonNullableEnvelope = {
@@ -167,9 +159,9 @@ declare module 'libsession_util_nodejs' {
     ) => { encryptedData: Array<Uint8Array> };
 
     decryptForCommunity: (
-      first: Array<WithContentOrEnvelope & WithServerId>,
+      first: Array<WithPaddedContent & WithServerId>,
       second: WithNowMs & WithProBackendPubkey
-    ) => Array<WithDecodedPro & WithProSigHex & WithEnvelope & WithContentPlaintext & WithServerId>;
+    ) => Array<WithDecodedPro & WithProSigHex & WithContentPlaintext & WithServerId>;
 
     decryptFor1o1: (
       first: Array<WithEnvelopePayload & WithMessageHash>,

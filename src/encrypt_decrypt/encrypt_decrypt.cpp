@@ -105,13 +105,12 @@ std::optional<std::vector<unsigned char>> extractProRotatingEd25519PrivKeyAsVect
     return std::nullopt;
 }
 
-std::vector<unsigned char> extractContentOrEnvelope(
+std::vector<unsigned char> extractPaddedContent(
         const Napi::Object& obj, const std::string identifier) {
-    assertIsUInt8Array(obj.Get("contentOrEnvelope"), identifier);
-    std::vector<unsigned char> contentOrEnvelope =
-            toCppBuffer(obj.Get("contentOrEnvelope"), identifier);
+    assertIsUInt8Array(obj.Get("paddedContent"), identifier);
+    std::vector<unsigned char> paddedContent = toCppBuffer(obj.Get("paddedContent"), identifier);
 
-    return contentOrEnvelope;
+    return paddedContent;
 }
 
 uint32_t extractServerId(const Napi::Object& obj, const std::string identifier) {
@@ -593,7 +592,7 @@ Napi::Value MultiEncryptWrapper::decryptForCommunity(const Napi::CallbackInfo& i
     return wrapResult(info, [&] {
         // we expect two arguments that match:
         // first: [{
-        //   "contentOrEnvelope": Uint8Array,
+        //   "paddedContent": Uint8Array,
         //   "serverId": number,
         // }],
         // second: {
@@ -635,10 +634,10 @@ Napi::Value MultiEncryptWrapper::decryptForCommunity(const Napi::CallbackInfo& i
             try {
                 uint32_t serverId = extractServerId(obj, "decryptForCommunity.obj.serverId");
 
-                auto contentOrEnvelope =
-                        extractContentOrEnvelope(obj, "decryptForCommunity.obj.contentOrEnvelope");
+                auto paddedContent =
+                        extractPaddedContent(obj, "decryptForCommunity.obj.paddedContent");
                 decrypted.push_back(session::decode_for_community(
-                        contentOrEnvelope,
+                        paddedContent,
                         std::chrono::floor<std::chrono::seconds>(nowMs),
                         proBackendPubkeyHex));
                 decryptedServerIds.push_back(serverId);
@@ -659,8 +658,6 @@ Napi::Value MultiEncryptWrapper::decryptForCommunity(const Napi::CallbackInfo& i
         for (auto& d : decrypted) {
             auto to_insert = Napi::Object::New(info.Env());
 
-            to_insert.Set(
-                    "envelope", d.envelope ? toJs(info.Env(), *d.envelope) : info.Env().Null());
             to_insert.Set("contentPlaintextUnpadded", toJs(info.Env(), d.content_plaintext));
             to_insert.Set("serverId", toJs(info.Env(), decryptedServerIds[i]));
 
