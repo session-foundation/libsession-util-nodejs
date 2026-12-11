@@ -361,19 +361,11 @@ Napi::Value MetaGroupWrapper::metaMerge(const Napi::CallbackInfo& info) {
                 // load_key_message does not report whether a message held a key for us.
                 count_merged++;
 
-                // Bytes that do not start a bencoded dict are reported by oxenc with a plain
-                // std::runtime_error, which cannot be told apart by its type from a failure of the
-                // merge itself.  They are therefore checked here, with the same test oxenc applies.
-                if (data.size() < 2 || data[0] != 'd') {
-                    log::warning(
-                            cat, "metaMerge: skipped keys message {}: not a bencoded dict", hash);
-                    continue;
-                }
-
-                // Only the exceptions that report a bad message are caught.  config_error covers a
-                // bad signature and any parse or value error, and bt_deserialize_invalid covers an
-                // encoding that breaks off or holds the wrong type.  Any other exception is a
-                // failure of the merge itself and still propagates to the caller.
+                // Only the exceptions that report a bad message are caught.  config_error covers
+                // bytes that are not a bencoded dict, a bad signature, and any other parse or value
+                // error, and bt_deserialize_invalid covers an encoding that breaks off or holds the
+                // wrong type.  Any other exception is a failure of the merge itself and still
+                // propagates to the caller.
                 try {
                     this->meta_group->keys->load_key_message(
                             hash,
