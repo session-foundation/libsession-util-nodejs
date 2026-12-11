@@ -79,6 +79,7 @@ class MetaGroupWrapper : public Napi::ObjectWrap<MetaGroupWrapper> {
 
     /** Keys Actions */
     Napi::Value keysNeedsRekey(const Napi::CallbackInfo& info);
+    Napi::Value keysRekeyPending(const Napi::CallbackInfo& info);
     Napi::Value keyRekey(const Napi::CallbackInfo& info);
     Napi::Value keyGetAll(const Napi::CallbackInfo& info);
     Napi::Value keyGetEncryptionKeyHex(const Napi::CallbackInfo& info);
@@ -86,6 +87,9 @@ class MetaGroupWrapper : public Napi::ObjectWrap<MetaGroupWrapper> {
     Napi::Value keyGetCurrentGen(const Napi::CallbackInfo& info);
     Napi::Value activeHashes(const Napi::CallbackInfo& info);
     Napi::Value activeHashesByConfig(const Napi::CallbackInfo& info);
+    Napi::Value activeKeyMessages(const Napi::CallbackInfo& info);
+    Napi::Value keysReplaceMessageHash(const Napi::CallbackInfo& info);
+    Napi::Value keysUnretainedHashes(const Napi::CallbackInfo& info);
     Napi::Value encryptMessages(const Napi::CallbackInfo& info);
     Napi::Value decryptMessage(const Napi::CallbackInfo& info);
     Napi::Value makeSwarmSubAccount(const Napi::CallbackInfo& info);

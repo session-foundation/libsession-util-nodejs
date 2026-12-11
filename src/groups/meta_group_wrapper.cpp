@@ -2,6 +2,7 @@
 
 #include <napi.h>
 #include <oxenc/bt_producer.h>
+#include <oxenc/bt_serialize.h>
 
 #include <memory>
 #include <session/types.hpp>
@@ -10,6 +11,8 @@
 #include <vector>
 
 namespace session::nodeapi {
+
+namespace log = oxen::log;
 
 Napi::Object member_to_js(const Napi::Env& env, const member& info, const member::Status& status) {
     auto obj = Napi::Object::New(env);
@@ -138,12 +141,17 @@ void MetaGroupWrapper::Init(Napi::Env env, Napi::Object exports) {
 
                     // keys exposed functions
                     InstanceMethod("keysNeedsRekey", &MetaGroupWrapper::keysNeedsRekey),
+                    InstanceMethod("keysRekeyPending", &MetaGroupWrapper::keysRekeyPending),
                     InstanceMethod("keyRekey", &MetaGroupWrapper::keyRekey),
                     InstanceMethod("keyGetAll", &MetaGroupWrapper::keyGetAll),
                     InstanceMethod(
                             "keyGetEncryptionKeyHex", &MetaGroupWrapper::keyGetEncryptionKeyHex),
                     InstanceMethod("activeHashes", &MetaGroupWrapper::activeHashes),
                     InstanceMethod("activeHashesByConfig", &MetaGroupWrapper::activeHashesByConfig),
+                    InstanceMethod("activeKeyMessages", &MetaGroupWrapper::activeKeyMessages),
+                    InstanceMethod(
+                            "keysReplaceMessageHash", &MetaGroupWrapper::keysReplaceMessageHash),
+                    InstanceMethod("keysUnretainedHashes", &MetaGroupWrapper::keysUnretainedHashes),
                     InstanceMethod("loadKeyMessage", &MetaGroupWrapper::loadKeyMessage),
                     InstanceMethod("keyGetCurrentGen", &MetaGroupWrapper::keyGetCurrentGen),
                     InstanceMethod("encryptMessages", &MetaGroupWrapper::encryptMessages),
@@ -218,9 +226,13 @@ Napi::Value MetaGroupWrapper::push(const Napi::CallbackInfo& info) {
  *   Note the drain is skipped for a read-only config (a group member), so an empty list there is
  *   the expected result rather than a sign anything went wrong — and a member holds no Delete
  *   permission to act on them with anyway.
- * - GroupKeys is deliberately absent. There is no way to re-emit a stored keys message:
- *   groups::Keys has no push(), and pending_config() is only non-null while a rekey is in
- *   progress. An expired keys message can only be replaced by an admin rekeying.
+ * - GroupKeys is deliberately absent, because it cannot be RE-SERIALISED: groups::Keys has no
+ *   push(), and pending_config() is only non-null while a rekey is in progress.
+ *
+ *   ⚠️ That is a limit on THIS METHOD, not on keys recovery. An expired keys message can be put
+ *   back by replaying the bytes we retained for it, verbatim — see activeKeyMessages(). It is
+ *   absent here precisely so the two cannot be confused: this method re-serialises current state,
+ *   which for keys would be either impossible or a new generation, and neither is a repair.
  */
 Napi::Value MetaGroupWrapper::pushForRecovery(const Napi::CallbackInfo& info) {
     return wrapResult(info, [&] {
@@ -338,14 +350,36 @@ Napi::Value MetaGroupWrapper::metaMerge(const Napi::CallbackInfo& info) {
                 auto timestamp_ms = toCppInteger(
                         itemObject.Get("timestampMs"), "meta.merge keys timestampMs", false);
 
-                this->meta_group->keys->load_key_message(
-                        hash,
-                        data,
-                        timestamp_ms,
-                        *(this->meta_group->info),
-                        *(this->meta_group->members));
-                count_merged++;  // load_key_message doesn't necessarily merge something as not
-                                 // all keys are for us.
+                // A keys message that libsession-util rejects is skipped, and the messages after
+                // it are still loaded.  Anyone who can store to the group's keys namespace, which
+                // includes every member, can store a message that libsession-util rejects, so a
+                // single such message must not stop the group's other configs from merging.  The
+                // message is rejected before it changes any state, and it never becomes an active
+                // hash.
+                //
+                // Every keys message is counted, including one that was skipped, because
+                // load_key_message does not report whether a message held a key for us.
+                count_merged++;
+
+                // Only the exceptions that report a bad message are caught.  config_error covers
+                // bytes that are not a bencoded dict, an encoding that breaks off or holds the
+                // wrong type, a bad signature, and any other parse or value error.
+                // load_key_message reports a bad encoding as a config_parse_error, and
+                // bt_deserialize_invalid is caught as well so that a bad encoding is still skipped
+                // if the library ever lets it through.  Any other exception is a failure of the
+                // merge itself and still propagates to the caller.
+                try {
+                    this->meta_group->keys->load_key_message(
+                            hash,
+                            data,
+                            timestamp_ms,
+                            *(this->meta_group->info),
+                            *(this->meta_group->members));
+                } catch (const session::config::config_error& e) {
+                    log::warning(cat, "metaMerge: skipped keys message {}: {}", hash, e.what());
+                } catch (const oxenc::bt_deserialize_invalid& e) {
+                    log::warning(cat, "metaMerge: skipped keys message {}: {}", hash, e.what());
+                }
             }
         }
 
@@ -401,9 +435,9 @@ Napi::Value MetaGroupWrapper::metaMerge(const Napi::CallbackInfo& info) {
                 count_merged += member_merged.size();
             }
         }
-        if (this->meta_group->keys->needs_rekey()) {
-            this->meta_group->keys->rekey(*(this->meta_group->info), *(this->meta_group->members));
-        }
+        // The merge does not rekey when keysNeedsRekey() turns true.  The rekey is encrypted to the
+        // members config as it stands when it is made, so the caller decides when that config is
+        // complete enough to rekey from.
         return count_merged;
     });
 }
@@ -775,6 +809,19 @@ Napi::Value MetaGroupWrapper::keysNeedsRekey(const Napi::CallbackInfo& info) {
     return wrapResult(info, [&] { return meta_group->keys->needs_rekey(); });
 }
 
+/**
+ * Returns true while a rekey made on this device has not been loaded back from the swarm.
+ *
+ * A supplemental carries only the keys the library holds, never the key of a pending rekey, so a
+ * member given a supplemental in that time does not get the newest key from it.
+ */
+Napi::Value MetaGroupWrapper::keysRekeyPending(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        assertInfoLength(info, 0);
+        return meta_group->keys->pending_config().has_value();
+    });
+}
+
 Napi::Value MetaGroupWrapper::keyRekey(const Napi::CallbackInfo& info) {
     return wrapResult(info, [&] {
         return meta_group->keys->rekey(*(meta_group->info), *(meta_group->members));
@@ -852,6 +899,78 @@ Napi::Value MetaGroupWrapper::activeHashesByConfig(const Napi::CallbackInfo& inf
                 toJs(env, std::vector<std::string>{memberHashes.begin(), memberHashes.end()});
 
         return obj;
+    });
+}
+
+/**
+ * The raw bytes of the currently active keys messages, keyed by message hash.
+ *
+ * The counterpart to activeHashesByConfig's `groupKeys`: that says WHICH keys messages are active,
+ * this gives you their contents, so one that has expired from the swarm can be re-stored verbatim.
+ *
+ * Why verbatim matters, and why this is not the same shape as the other configs: a keys message is
+ * signed by an admin and its padding derives from the group secret key, so a member cannot
+ * regenerate one. Bytes already held can be pushed back unchanged, which is what lets a member
+ * repair a group's keys rather than only an admin. The server normally returns the hash the message
+ * already had; when it returns a different one, keysReplaceMessageHash() records it.
+ *
+ * Copies into JS buffers rather than handing out the library's spans. active_key_messages() returns
+ * views into storage owned by the Keys object, invalidated by anything that mutates it, so a
+ * borrowed pointer must not outlive this call.
+ *
+ * A message loaded before this device retained bytes has a hash but no entry, so the result can be
+ * SMALLER than activeHashesByConfig().groupKeys. A missing entry means "cannot recover this one",
+ * not an error.
+ */
+Napi::Value MetaGroupWrapper::activeKeyMessages(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        auto env = info.Env();
+        auto obj = Napi::Object::New(env);
+
+        for (const auto& [hash, data] : meta_group->keys->active_key_messages()) {
+            obj[hash] = toJs(env, std::vector<unsigned char>{data.begin(), data.end()});
+        }
+
+        return obj;
+    });
+}
+
+/**
+ * Records the hash the storage server returned when a keys message from activeKeyMessages() was
+ * stored again.
+ *
+ * The server normally returns the hash the message already had, and then nothing changes. When it
+ * returns a different one, the library moves the message to the returned hash. The old hash is
+ * then no longer active, so it stops being reported missing from the swarm. Call this once for each
+ * store that returned a hash.
+ *
+ * Returns true when the library changed anything, which also means the group needs a dump.
+ */
+Napi::Value MetaGroupWrapper::keysReplaceMessageHash(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        assertInfoLength(info, 2);
+        assertIsString(info[0]);
+        assertIsString(info[1]);
+
+        auto stored_hash = toCppString(info[0], "keysReplaceMessageHash stored_hash");
+        auto returned_hash = toCppString(info[1], "keysReplaceMessageHash returned_hash");
+
+        return meta_group->keys->replace_message_hash(stored_hash, returned_hash);
+    });
+}
+
+/**
+ * Returns the active keys hashes whose message bytes the library has dropped under its retention
+ * rules.
+ *
+ * These hashes are still active, so their expiry should still be extended, but fetching their
+ * messages to get the bytes back would be wasted, because the library would drop the bytes again.
+ */
+Napi::Value MetaGroupWrapper::keysUnretainedHashes(const Napi::CallbackInfo& info) {
+    return wrapResult(info, [&] {
+        assertInfoLength(info, 0);
+        auto hashes = meta_group->keys->unretained_hashes();
+        return std::vector<std::string>{hashes.begin(), hashes.end()};
     });
 }
 

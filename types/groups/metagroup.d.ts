@@ -51,8 +51,11 @@ declare module 'libsession_util_nodejs' {
        * obsolete hashes and is still handed over only once, so the caller must issue the delete
        * for them (expect an empty list on a read-only config — a group member — which is normal).
        *
-       * groupKeys is absent because a stored keys message cannot be re-emitted at all; only an
-       * admin rekey can replace one.
+       * groupKeys is absent because it cannot be RE-SERIALISED: groups::Keys has no push(), and
+       * pending_config() is non-null only mid-rekey. That is a limit on this method, NOT on keys
+       * recovery — a keys message that expired from the swarm CAN be put back, by replaying the
+       * retained bytes verbatim via activeKeyMessages(). Absent here so the two mechanisms cannot
+       * be confused; a caller wanting keys wants that accessor, not this one.
        */
       pushForRecovery: () => {
         groupInfo: PushConfigResult;
@@ -70,6 +73,36 @@ declare module 'libsession_util_nodejs' {
         groupMember: Array<string>;
         groupKeys: Array<string>;
       };
+      /**
+       * The raw bytes of the currently active keys messages, keyed by message hash.
+       *
+       * The counterpart to `activeHashesByConfig().groupKeys`: that names which keys messages are
+       * active, this gives their contents, so one that expired from the swarm can be re-stored
+       * VERBATIM. That is what lets a member repair a group's keys — a keys message is admin-signed
+       * and padded from the group secret key, so it cannot be regenerated, but bytes already held
+       * can be pushed back unchanged. The server normally returns the hash the message already
+       * had; when it returns a different one, `keysReplaceMessageHash()` records it.
+       *
+       * ⚠️ May contain FEWER entries than `activeHashesByConfig().groupKeys`, including none: a
+       * message loaded before this device retained bytes has a hash but no entry. Treat a missing
+       * entry as "cannot recover this one", never as an error.
+       */
+      activeKeyMessages: () => Record<string, Uint8Array>;
+      /**
+       * Records the hash the storage server returned when a message from `activeKeyMessages()`
+       * was stored again. The server normally returns the hash the message already had, and then
+       * nothing changes. When it returns a different one, the library moves the message to the
+       * returned hash. The old hash is then no longer active, so it stops being reported missing.
+       *
+       * Returns true when anything changed, which also means the group needs a dump.
+       */
+      keysReplaceMessageHash: (storedHash: string, returnedHash: string) => boolean;
+      /**
+       * Returns the active keys hashes whose message bytes the library has dropped under its
+       * retention rules. Their expiry should still be extended, but their messages should not be
+       * fetched to get the bytes back, because the library would drop them again.
+       */
+      keysUnretainedHashes: () => Array<string>;
       needsDump: () => boolean;
       metaDump: () => Uint8Array;
       metaMakeDump: () => Uint8Array;
@@ -88,6 +121,9 @@ declare module 'libsession_util_nodejs' {
        * Note the keys count is optimistic — a keys message is counted even when it turns out not
        * to be encrypted to us, which is not a failure. So this detects a lossy groupInfo or
        * groupMember merge, which is what matters.
+       *
+       * The merge never rekeys, even when it makes keysNeedsRekey() true. The caller rekeys once
+       * the members config it would encrypt to is complete.
        */
       metaMerge: ({
         groupInfo,
@@ -123,6 +159,9 @@ declare module 'libsession_util_nodejs' {
     public metaMerge: MetaGroupWrapper['metaMerge'];
     public activeHashes: MetaGroupWrapper['activeHashes'];
     public activeHashesByConfig: MetaGroupWrapper['activeHashesByConfig'];
+    public activeKeyMessages: MetaGroupWrapper['activeKeyMessages'];
+    public keysReplaceMessageHash: MetaGroupWrapper['keysReplaceMessageHash'];
+    public keysUnretainedHashes: MetaGroupWrapper['keysUnretainedHashes'];
 
     // info
     public infoGet: MetaGroupWrapper['infoGet'];
@@ -151,6 +190,7 @@ declare module 'libsession_util_nodejs' {
 
     // keys
     public keysNeedsRekey: MetaGroupWrapper['keysNeedsRekey'];
+    public keysRekeyPending: MetaGroupWrapper['keysRekeyPending'];
     public keyRekey: MetaGroupWrapper['keyRekey'];
     public loadKeyMessage: MetaGroupWrapper['loadKeyMessage'];
     public keysAdmin: MetaGroupWrapper['keysAdmin'];
@@ -202,6 +242,7 @@ declare module 'libsession_util_nodejs' {
 
     // keys actions
     | MakeActionCall<MetaGroupWrapper, 'keysNeedsRekey'>
+    | MakeActionCall<MetaGroupWrapper, 'keysRekeyPending'>
     | MakeActionCall<MetaGroupWrapper, 'keyRekey'>
     | MakeActionCall<MetaGroupWrapper, 'keyGetAll'>
     | MakeActionCall<MetaGroupWrapper, 'keyGetEncryptionKeyHex'>
@@ -210,6 +251,9 @@ declare module 'libsession_util_nodejs' {
     | MakeActionCall<MetaGroupWrapper, 'keyGetCurrentGen'>
     | MakeActionCall<MetaGroupWrapper, 'activeHashes'>
     | MakeActionCall<MetaGroupWrapper, 'activeHashesByConfig'>
+    | MakeActionCall<MetaGroupWrapper, 'activeKeyMessages'>
+    | MakeActionCall<MetaGroupWrapper, 'keysReplaceMessageHash'>
+    | MakeActionCall<MetaGroupWrapper, 'keysUnretainedHashes'>
     | MakeActionCall<MetaGroupWrapper, 'encryptMessages'>
     | MakeActionCall<MetaGroupWrapper, 'decryptMessage'>
     | MakeActionCall<MetaGroupWrapper, 'makeSwarmSubAccount'>
