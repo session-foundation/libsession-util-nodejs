@@ -227,9 +227,31 @@ declare module 'libsession_util_nodejs' {
     autoRenewing: boolean;
     expiryMs: number;
     gracePeriodDurationMs: number;
-    /** The single most-recent payment, or null when the account has no payments. (Full history is a
-     * separate library-only query — not wired.) */
+    /** The single most-recent payment, or null when the account has no payments. (The full history
+     * is a separate query: proPaymentDetailsRequest / parseProPaymentDetailsResponse.) */
     latestPayment: ProPaymentItem | null;
+  };
+
+  /**
+   * One page of the account's payment history (`get_payment_details`). On a non-'ok' status the
+   * payload fields are empty defaults (no items, a total of 0, a null cursor), so read them only when
+   * `status === 'ok'`.
+   */
+  type GetProPaymentDetailsResponse = WithProResponseHeader & {
+    /**
+     * This page of payments, newest first, holding at most the `limit` passed to the request.
+     */
+    items: Array<ProPaymentItem>;
+    /**
+     * The total number of payments the backend knows for the account, which can exceed
+     * `items.length` when this page does not cover the whole history.
+     */
+    paymentsTotal: number;
+    /**
+     * An opaque cursor for the next (older) page, to be passed back verbatim as `before`, or null
+     * when there are no older pages. It must not be parsed or constructed by the caller.
+     */
+    nextCursor: string | null;
   };
 
   type ProWrapper = {
@@ -251,6 +273,17 @@ declare module 'libsession_util_nodejs' {
     proStatusRequest: (args: WithMasterPrivKeyHex & WithUnixTsMs) => ProRequest;
 
     /**
+     * Builds a signed request for one page of the account's payment history.
+     * @param limit: the most payments to return on this page, an integer from 0 to 2^32 - 1; the
+     * backend may clamp it.
+     * @param before: the `nextCursor` of a previous page, passed through verbatim. Omit it, or pass
+     * null or an empty string, to request the newest page.
+     */
+    proPaymentDetailsRequest: (
+      args: WithMasterPrivKeyHex & WithUnixTsMs & { limit: number; before?: string | null }
+    ) => ProRequest;
+
+    /**
      * Parse a backend reply. The `body` is the RAW response bytes relayed from the network — the wire
      * format is a libsession<->backend contract, so the client never parses it; libsession does, and
      * returns these typed structs. (parseProProofResponse covers add-payment + generate-proof.)
@@ -258,6 +291,7 @@ declare module 'libsession_util_nodejs' {
     parseProProofResponse: (args: { body: Uint8Array }) => GenerateProProofResponse;
     parseRevocationsResponse: (args: { body: Uint8Array }) => GetProRevocationsResponse;
     parseProStatusResponse: (args: { body: Uint8Array }) => GetProStatusResponse;
+    parseProPaymentDetailsResponse: (args: { body: Uint8Array }) => GetProPaymentDetailsResponse;
 
     /**
      * Support/management URLs for a provider slug, or null if none apply.
@@ -282,9 +316,11 @@ declare module 'libsession_util_nodejs' {
     public static proProofRequest: ProWrapper['proProofRequest'];
     public static proRevocationsRequest: ProWrapper['proRevocationsRequest'];
     public static proStatusRequest: ProWrapper['proStatusRequest'];
+    public static proPaymentDetailsRequest: ProWrapper['proPaymentDetailsRequest'];
     public static parseProProofResponse: ProWrapper['parseProProofResponse'];
     public static parseRevocationsResponse: ProWrapper['parseRevocationsResponse'];
     public static parseProStatusResponse: ProWrapper['parseProStatusResponse'];
+    public static parseProPaymentDetailsResponse: ProWrapper['parseProPaymentDetailsResponse'];
     public static providerUrls: ProWrapper['providerUrls'];
     public static visiblePlatforms: ProWrapper['visiblePlatforms'];
   }
@@ -299,9 +335,11 @@ declare module 'libsession_util_nodejs' {
     | MakeActionCall<ProWrapper, 'proProofRequest'>
     | MakeActionCall<ProWrapper, 'proRevocationsRequest'>
     | MakeActionCall<ProWrapper, 'proStatusRequest'>
+    | MakeActionCall<ProWrapper, 'proPaymentDetailsRequest'>
     | MakeActionCall<ProWrapper, 'parseProProofResponse'>
     | MakeActionCall<ProWrapper, 'parseRevocationsResponse'>
     | MakeActionCall<ProWrapper, 'parseProStatusResponse'>
+    | MakeActionCall<ProWrapper, 'parseProPaymentDetailsResponse'>
     | MakeActionCall<ProWrapper, 'providerUrls'>
     | MakeActionCall<ProWrapper, 'visiblePlatforms'>;
 }

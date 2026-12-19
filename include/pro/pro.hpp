@@ -5,7 +5,9 @@
 #include <oxenc/hex.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 #include "meta/meta_base_wrapper.hpp"
@@ -52,6 +54,10 @@ class ProWrapper : public Napi::ObjectWrap<ProWrapper> {
                                 "proStatusRequest",
                                 static_cast<napi_property_attributes>(
                                         napi_writable | napi_configurable)),
+                        StaticMethod<&ProWrapper::proPaymentDetailsRequest>(
+                                "proPaymentDetailsRequest",
+                                static_cast<napi_property_attributes>(
+                                        napi_writable | napi_configurable)),
 
                         // Pro response parsers -> typed structs (libsession is the source of truth)
                         StaticMethod<&ProWrapper::parseProProofResponse>(
@@ -64,6 +70,10 @@ class ProWrapper : public Napi::ObjectWrap<ProWrapper> {
                                         napi_writable | napi_configurable)),
                         StaticMethod<&ProWrapper::parseProStatusResponse>(
                                 "parseProStatusResponse",
+                                static_cast<napi_property_attributes>(
+                                        napi_writable | napi_configurable)),
+                        StaticMethod<&ProWrapper::parseProPaymentDetailsResponse>(
+                                "parseProPaymentDetailsResponse",
                                 static_cast<napi_property_attributes>(
                                         napi_writable | napi_configurable)),
 
@@ -234,9 +244,58 @@ class ProWrapper : public Napi::ObjectWrap<ProWrapper> {
             auto master_privkey = from_hex(toCppString(
                     first.Get("masterPrivKeyHex"), "proStatusRequest.masterPrivKeyHex"));
 
-            // get_pro_status: the light "am I Pro?" query (no count/limit — a single latest payment
-            // comes back in the response). Payment history (get_payment_details) is not wired.
+            // get_pro_status is the light "am I Pro?" query. It takes no count or limit, because
+            // the response carries only the single latest payment; the full payment history comes
+            // from proPaymentDetailsRequest.
             auto req = session::pro_backend::pro_status_request(to_span(master_privkey), unix_ts);
+
+            return proRequestToJs(env, req);
+        });
+    };
+
+    static Napi::Value proPaymentDetailsRequest(const Napi::CallbackInfo& info) {
+        return wrapResult(info, [&] {
+            // first: {
+            //   "masterPrivKeyHex": string,
+            //   "unixTsMs": number,
+            //   "limit": number,
+            //   "before": string | null | undefined,
+            // }
+
+            assertInfoLength(info, 1);
+            assertIsObject(info[0]);
+            auto env = info.Env();
+
+            auto first = info[0].As<Napi::Object>();
+            if (first.IsEmpty())
+                throw std::invalid_argument("proPaymentDetailsRequest first received empty");
+
+            assertIsNumber(first.Get("unixTsMs"), "proPaymentDetailsRequest.unixTsMs");
+            auto unix_ts =
+                    unixTsMsToSeconds(first.Get("unixTsMs"), "proPaymentDetailsRequest.unixTsMs");
+
+            assertIsString(
+                    first.Get("masterPrivKeyHex"), "proPaymentDetailsRequest.masterPrivKeyHex");
+            auto master_privkey = from_hex(toCppString(
+                    first.Get("masterPrivKeyHex"), "proPaymentDetailsRequest.masterPrivKeyHex"));
+
+            // The limit is signed into the request as a uint32, so a value that Uint32Value() would
+            // wrap or truncate is rejected here rather than signed as a different number.
+            assertIsNumber(first.Get("limit"), "proPaymentDetailsRequest.limit");
+            auto limit_d = first.Get("limit").As<Napi::Number>().DoubleValue();
+            if (!(limit_d >= 0 && limit_d <= std::numeric_limits<uint32_t>::max() &&
+                  std::trunc(limit_d) == limit_d))
+                throw std::invalid_argument(
+                        "proPaymentDetailsRequest.limit must be an integer in the uint32 range");
+            auto limit = static_cast<uint32_t>(limit_d);
+
+            // libsession requests the newest page when the cursor is empty, so a null, undefined or
+            // empty `before` all mean the first page.
+            auto before =
+                    maybeNonemptyString(first.Get("before"), "proPaymentDetailsRequest.before");
+
+            auto req = session::pro_backend::payment_details_request(
+                    to_span(master_privkey), unix_ts, limit, before.value_or(""));
 
             return proRequestToJs(env, req);
         });
@@ -372,8 +431,8 @@ class ProWrapper : public Napi::ObjectWrap<ProWrapper> {
     }
 
     // get_pro_status: the light entitlement query. Carries user_status + expiry/grace/refund + a
-    // single most-recent payment (latestPayment, or null). Payment history (get_payment_details) is
-    // a separate library-only endpoint, not wired here.
+    // single most-recent payment (latestPayment, or null). The full payment history is a separate
+    // query, parsed by parseProPaymentDetailsResponse.
     static Napi::Value parseProStatusResponse(const Napi::CallbackInfo& info) {
         return wrapResult(info, [&] {
             auto env = info.Env();
@@ -393,6 +452,28 @@ class ProWrapper : public Napi::ObjectWrap<ProWrapper> {
             } else {
                 obj["latestPayment"] = env.Null();
             }
+            return obj;
+        });
+    };
+
+    // get_payment_details returns one keyset page of the payment history, newest first.
+    static Napi::Value parseProPaymentDetailsResponse(const Napi::CallbackInfo& info) {
+        return wrapResult(info, [&] {
+            auto env = info.Env();
+            auto body = requestBodyBytes(info, "parseProPaymentDetailsResponse");
+
+            auto resp = session::pro_backend::parse_payment_details(asJsonView(body));
+
+            auto obj = Napi::Object::New(env);
+            emitResponseHeader(env, obj, resp);
+            auto items = Napi::Array::New(env, resp.items.size());
+            for (size_t i = 0; i < resp.items.size(); i++)
+                items.Set(i, paymentItemToJs(env, resp.items[i]));
+            obj["items"] = items;
+            obj["paymentsTotal"] = toJs(env, resp.payments_total);
+            // The cursor is an opaque token that the caller passes back verbatim as `before`; null
+            // means there are no older pages.
+            obj["nextCursor"] = toJs(env, resp.next_cursor);
             return obj;
         });
     };
