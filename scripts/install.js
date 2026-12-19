@@ -2,7 +2,7 @@
 const { spawnSync } = require('child_process')
 
 const runtime = process.env.LIBSESSION_RUNTIME || 'electron'
-const runtimeVersion = process.env.LIBSESSION_RUNTIME_VERSION || '40.0.0'
+const runtimeVersion = process.env.LIBSESSION_RUNTIME_VERSION || '45.7.0'
 
 const result = spawnSync(
   'cmake-js',
